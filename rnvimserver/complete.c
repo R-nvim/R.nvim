@@ -111,11 +111,23 @@ static char *get_df_cols(const char *dtfrm, const char *base, char *p) {
     return p;
 }
 
+// Check if `name` is in `list`, a sequence of '\0'-terminated strings ending
+// with an empty string.
+static int in_name_list(const char *list, const char *name) {
+    while (*list) {
+        if (strcmp(list, name) == 0)
+            return 1;
+        list += strlen(list) + 1;
+    }
+    return 0;
+}
+
 // Return the menu items for auto completion, but don't include function
 // usage, and tittle and description of objects to avoid extremely large data
-// transfer.
+// transfer. Objects whose names are in `hidden` (see in_name_list()) are
+// skipped.
 static char *parse_objls(const char *s, const char *base, const char *pkg,
-                         const char *lib, char *p) {
+                         const char *lib, const char *hidden, char *p) {
     int i;
     size_t nsz;
     const char *f[7];
@@ -145,6 +157,10 @@ static char *parse_objls(const char *s, const char *base, const char *pkg,
             if (!count_twice(base, f[0], '$'))
                 continue;
             if (!count_twice(base, f[0], '['))
+                continue;
+
+            // Shadowed by a symbol defined in the buffer
+            if (hidden && in_name_list(hidden, f[0]))
                 continue;
 
             // Avoid buffer overflow if the information is bigger than
@@ -295,9 +311,18 @@ static void complete_instlibs(char *p, const char *base) {
 
 // Add the symbols defined in the buffer and visible at the cursor position.
 // They are sent by R.nvim as "name:kind name:kind ...", where kind is "F"
-// (function), "v" (variable) or "a" (function parameter).
-static char *add_local_symbols(char *locals, char *p) {
+// (function), "v" (variable) or "a" (function parameter), followed by "g"
+// if the symbol is defined at file level (outside any function).
+//
+// A symbol defined inside a function shadows the .GlobalEnv object with the
+// same name: its name is appended to `hidden` (see in_name_list()), so that
+// the .GlobalEnv object is not offered too. A symbol defined at file level
+// is probably the same object as in .GlobalEnv, which has more information
+// (class, ...): it is only offered if it isn't in .GlobalEnv yet.
+// `hidden` must have room for strlen(locals) + 2 bytes.
+static char *add_local_symbols(char *locals, char *p, char *hidden) {
     char *s = locals;
+    char *h = hidden;
     while (s && *s) {
         char *end = strchr(s, ' ');
         if (end)
@@ -305,6 +330,16 @@ static char *add_local_symbols(char *locals, char *p) {
         char *colon = strrchr(s, ':');
         if (colon && colon != s) {
             *colon = '\0';
+            int file_level = colon[1] && colon[2] == 'g';
+            // Skip file level symbols already offered from .GlobalEnv
+            if (file_level && glbnv_buffer && seek_word(glbnv_buffer, s)) {
+                s = end ? end + 1 : NULL;
+                continue;
+            }
+            if (!file_level) {
+                strcpy(h, s);
+                h += strlen(s) + 1;
+            }
             const char *kind = "6";
             const char *doc = "Local variable";
             if (colon[1] == 'F') {
@@ -332,6 +367,7 @@ static char *add_local_symbols(char *locals, char *p) {
         }
         s = end ? end + 1 : NULL;
     }
+    *h = '\0';
     return p;
 }
 
@@ -398,12 +434,17 @@ void complete(const char *params) {
     }
 
     // Symbols defined in the buffer come first
-    if (locals && base)
-        p = add_local_symbols(locals, p);
+    char *hidden = NULL;
+    if (locals && base) {
+        hidden = malloc(strlen(locals) + 2);
+        if (hidden)
+            p = add_local_symbols(locals, p, hidden);
+    }
 
     // Finish filling the cmp_buf
     if (glbnv_buffer && base)
-        p = parse_objls(glbnv_buffer, base, NULL, ".GlobalEnv", p);
+        p = parse_objls(glbnv_buffer, base, NULL, ".GlobalEnv", hidden, p);
+    free(hidden);
 
     if (base) {
         // Check if base is "pkg::fun"
@@ -424,7 +465,8 @@ void complete(const char *params) {
         Log("LIB: %p, base: %s, pkg: %s", (void *)lib, base, pkg);
         while (lib) {
             if (pkg == NULL || (strcmp(lib->pkg->name, pkg) == 0))
-                p = parse_objls(lib->pkg->objls, base, pkg, lib->pkg->name, p);
+                p = parse_objls(lib->pkg->objls, base, pkg, lib->pkg->name,
+                                NULL, p);
             lib = lib->next;
         }
 

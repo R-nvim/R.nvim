@@ -307,6 +307,8 @@ function M.complete(req_id, lnum, cnum)
     -- Symbols defined in the buffer that are visible at the cursor (function
     -- parameters, local variables, ...), as "name:kind name:kind ...". These
     -- do not exist in .GlobalEnv, so rnvimserver can't know them otherwise.
+    -- The kind of symbols defined at file level (outside any function) gets
+    -- a "g" suffix: they may be the same object as in .GlobalEnv.
     ---@param base string?
     ---@return string?
     local get_locals = function(base)
@@ -320,7 +322,10 @@ function M.complete(req_id, lnum, cnum)
         for _, s in ipairs(syms) do
             -- Only syntactic names: they can't contain ':', ' ' or quotes
             if s.name:match("^[%w_.\128-\255]+$") then
-                table.insert(parts, s.name .. ":" .. s.kind)
+                table.insert(
+                    parts,
+                    s.name .. ":" .. s.kind .. (s.file_level and "g" or "")
+                )
             end
         end
         if #parts == 0 then return nil end

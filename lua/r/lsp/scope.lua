@@ -339,7 +339,7 @@ end
 ---@param row number Row (0-indexed)
 ---@param col number Byte column (0-indexed)
 ---@param base string Word being completed (fuzzy filter)
----@return {name: string, kind: "F"|"v"|"a"}[]
+---@return {name: string, kind: "F"|"v"|"a", file_level: boolean}[]
 function M.list_visible_symbols(bufnr, row, col, base)
     local ast = require("r.lsp.ast")
     local _, root = ast.get_parser_and_root(bufnr)
@@ -360,7 +360,7 @@ function M.list_visible_symbols(bufnr, row, col, base)
         return er < row or (er == row and ec < col)
     end
 
-    local best = {} -- name -> { depth, row, col, kind }
+    local best = {} -- name -> { depth, row, col, kind, file_level }
 
     local function consider(node, kind)
         local name = vim.treesitter.get_node_text(node, bufnr)
@@ -379,7 +379,14 @@ function M.list_visible_symbols(bufnr, row, col, base)
             or depth < cur.depth
             or (depth == cur.depth and (r > cur.row or (r == cur.row and c > cur.col)))
         then
-            best[name] = { depth = depth, row = r, col = c, kind = kind }
+            best[name] = {
+                depth = depth,
+                row = r,
+                col = c,
+                kind = kind,
+                -- Defined at the top level of the file, outside any function
+                file_level = owner:id() == root:id(),
+            }
         end
     end
 
@@ -415,7 +422,12 @@ function M.list_visible_symbols(bufnr, row, col, base)
     local items = {}
     for name, def in pairs(best) do
         -- Don't offer the word currently being typed as a completion of itself
-        if name ~= base then table.insert(items, { name = name, kind = def.kind }) end
+        if name ~= base then
+            table.insert(
+                items,
+                { name = name, kind = def.kind, file_level = def.file_level }
+            )
+        end
     end
     return items
 end
