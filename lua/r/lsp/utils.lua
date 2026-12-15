@@ -85,13 +85,9 @@ end
 function M.extract_symbols(bufnr, options)
     options = options or {}
 
-    local ok, parser = pcall(vim.treesitter.get_parser, bufnr, "r")
-    if not ok or not parser then return {} end
+    local _, root = require("r.lsp.ast").get_parser_and_root(bufnr)
+    if not root then return {} end
 
-    local tree = parser:parse()[1]
-    if not tree then return {} end
-
-    local root = tree:root()
     local query = require("r.lsp.queries").get("definitions")
     if not query then return {} end
 
@@ -435,11 +431,8 @@ end
 ---@param col integer 0-indexed column (UTF-16 code units)
 ---@return string? word, string? error
 function M.get_word_at_bufpos(bufnr, row, col)
-    local ok, parser = pcall(vim.treesitter.get_parser, bufnr, "r")
-    if not ok or not parser then return nil, "No treesitter parser" end
-    parser:parse()
-
-    local node = vim.treesitter.get_node({ bufnr = bufnr, pos = { row, col } })
+    local ast = require("r.lsp.ast")
+    local node = ast.node_at_position(bufnr, row, col)
 
     if node and node:type() == "identifier" then
         return vim.treesitter.get_node_text(node, bufnr), nil
@@ -449,7 +442,7 @@ function M.get_word_at_bufpos(bufnr, row, col)
     -- it as "program" node. Try shifting right by one character to find
     -- identifier.
     if node and node:type() == "program" then
-        local shifted = vim.treesitter.get_node({ bufnr = bufnr, pos = { row, col + 1 } })
+        local shifted = ast.node_at_position(bufnr, row, col + 1)
         if shifted and shifted:type() == "identifier" then
             return vim.treesitter.get_node_text(shifted, bufnr), nil
         end
