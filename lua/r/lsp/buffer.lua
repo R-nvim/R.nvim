@@ -17,7 +17,16 @@ function M.create_temp_buffer(content, filetype)
     if type(content) == "string" then content = vim.split(content, "\n") end
 
     vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, content)
-    vim.api.nvim_set_option_value("filetype", filetype, { buf = bufnr })
+    -- Indexing an unopened document must not start its ftplugins or LSP clients.
+    vim.api.nvim_buf_call(
+        bufnr,
+        function()
+            vim.cmd.setlocal({
+                args = { "filetype=" .. filetype },
+                mods = { noautocmd = true },
+            })
+        end
+    )
 
     local cleanup = function()
         if vim.api.nvim_buf_is_valid(bufnr) then
@@ -40,7 +49,9 @@ function M.load_file_to_buffer(filepath)
 
     if not content or content == "" then return nil, nil, nil end
 
-    local bufnr, cleanup = M.create_temp_buffer(content, "r")
+    local ext = vim.fn.fnamemodify(filepath, ":e"):lower()
+    local ft = ({ qmd = "quarto", rmd = "rmd" })[ext] or "r"
+    local bufnr, cleanup = M.create_temp_buffer(content, ft)
     return bufnr, content, cleanup
 end
 

@@ -146,17 +146,11 @@ function M.iter_captures(bufnr, query_name, root)
 
     -- If root not provided, get it from buffer
     if not root then
-        local ok, parser = pcall(vim.treesitter.get_parser, bufnr, "r")
-        if not ok or not parser then
+        local _, parsed_root = require("r.lsp.ast").get_parser_and_root(bufnr)
+        if not parsed_root then
             return function() return nil end
         end
-
-        local tree = parser:parse()[1]
-        if not tree then
-            return function() return nil end
-        end
-
-        root = tree:root()
+        root = parsed_root
     end
 
     -- Return iterator

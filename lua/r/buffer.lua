@@ -21,16 +21,36 @@ M.create_r_buffer = function()
         return
     end
 
+    local lines = M.r_code_lines(bufnr)
+    if not lines then return end
+
+    local rbuf = vim.api.nvim_create_buf(false, true)
+
+    if not rbuf then
+        warn("Failed to create R buffer.")
+        return
+    end
+
+    vim.api.nvim_buf_set_lines(rbuf, 0, -1, false, lines)
+    vim.bo[rbuf].filetype = "r"
+
+    return rbuf
+end
+
+--- Extract R chunks while keeping their original row and column positions.
+---@param bufnr integer
+---@return string[]?
+M.r_code_lines = function(bufnr)
     local query = vim.treesitter.query.parse(
         "markdown",
         [[
          (fenced_code_block
-           (info_string (language) @lang)
+           (info_string) @lang
            (code_fence_content) @content)
          ]]
     )
 
-    local is_r = require("r.chunk").is_r
+    local chunk = require("r.chunk")
     local lines = {}
     local last_end = 0
 
@@ -45,8 +65,9 @@ M.create_r_buffer = function()
             if name == "content" then content_node = nodes[#nodes] end
         end
 
-        local lang = lang_node and vim.treesitter.get_node_text(lang_node, bufnr)
-        if content_node and lang and is_r(lang) then
+        local info = lang_node and vim.treesitter.get_node_text(lang_node, bufnr)
+        local lang = chunk.parse_info_string_params(info)
+        if content_node and (lang == "r" or chunk.is_r(lang)) then
             local start_row, _, end_row, _ = content_node:range()
 
             -- Replace non-R content (including the chunk delimiters) with
@@ -70,17 +91,7 @@ M.create_r_buffer = function()
         table.insert(lines, "")
     end
 
-    local rbuf = vim.api.nvim_create_buf(false, true)
-
-    if not rbuf then
-        warn("Failed to create R buffer.")
-        return
-    end
-
-    vim.api.nvim_buf_set_lines(rbuf, 0, -1, false, lines)
-    vim.bo[rbuf].filetype = "r"
-
-    return rbuf
+    return lines
 end
 
 return M

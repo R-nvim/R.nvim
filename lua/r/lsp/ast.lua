@@ -5,14 +5,35 @@
 
 local M = {}
 
+-- Each Markdown parser owns one combined R scope across its chunks. Weak
+-- keys let the cached R parser go when Neovim detaches the Markdown parser.
+local embedded_parsers = setmetatable({}, { __mode = "k" })
+
+local function get_parser(bufnr, lang)
+    local ft = vim.bo[bufnr].filetype
+    if lang ~= "r" or (ft ~= "quarto" and ft ~= "rmd") then
+        return vim.treesitter.get_parser(bufnr, lang)
+    end
+
+    local markdown = vim.treesitter.get_parser(bufnr, "markdown")
+    if not markdown then return end
+    local tick = vim.api.nvim_buf_get_changedtick(bufnr)
+    local cached = embedded_parsers[markdown]
+    if cached and cached.tick == tick then return cached.parser end
+
+    local lines = require("r.buffer").r_code_lines(bufnr)
+    if not lines then return end
+    local parser = vim.treesitter.get_string_parser(table.concat(lines, "\n"), "r")
+    embedded_parsers[markdown] = { tick = tick, parser = parser }
+    return parser
+end
+
 --- Get parser and root node for a buffer (cached, error-handled)
 ---@param bufnr integer Buffer number
 ---@param lang? string Language (default "r")
 ---@return vim.treesitter.LanguageTree?, TSNode?
 function M.get_parser_and_root(bufnr, lang)
-    lang = lang or "r"
-
-    local ok, parser = pcall(vim.treesitter.get_parser, bufnr, lang)
+    local ok, parser = pcall(get_parser, bufnr, lang or "r")
     if not ok or not parser then return nil, nil end
 
     local tree = parser:parse()[1]
