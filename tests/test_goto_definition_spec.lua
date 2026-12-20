@@ -72,6 +72,66 @@ describe("LSP goto-definition", function()
         end)
     end)
 
+    describe("embedded R", function()
+        for _, ft in ipairs({ "quarto", "rmd" }) do
+            it("resolves calls across " .. ft .. " chunks after edits", function()
+                local buf = test_utils.create_r_buffer_from_string(
+                    [[# Title
+```{r setup}
+  convert <- function(x) x
+```
+Some prose about `convert`.
+```{python}
+convert = 1
+```
+```{r}
+convert(42)
+```]],
+                    ft
+                )
+                local parser = vim.treesitter.get_parser(buf, "markdown")
+                definition_module.goto_definition("chunk", 9, 2, buf)
+                assert_location_response("chunk", 2, 2)
+                vim.api.nvim_buf_set_lines(buf, 2, 2, false, { "# inserted" })
+                definition_module.goto_definition("edited", 10, 2, buf)
+                assert_location_response("edited", 3, 2)
+                assert.is_true(parser == vim.treesitter.get_parser(buf))
+                vim.api.nvim_buf_delete(buf, { force = true })
+            end)
+        end
+
+        it("reuses each document's R parser until its content changes", function()
+            local ast = require("r.lsp.ast")
+            local create = test_utils.create_r_buffer_from_string
+            local a = create("```{r}\nx <- 1\n```", "quarto")
+            local b = create("```{r}\nx <- 2\n```", "quarto")
+            local first = ast.get_parser_and_root(a)
+            local second = ast.get_parser_and_root(b)
+            assert.is_not_nil(first)
+            assert.is_not_nil(second)
+            assert.is_true(first ~= second)
+            assert.is_true(first == ast.get_parser_and_root(a))
+            vim.api.nvim_buf_set_lines(a, 1, 2, false, { "x <- 3" })
+            assert.is_true(first ~= ast.get_parser_and_root(a))
+            assert.is_true(second == ast.get_parser_and_root(b))
+            vim.api.nvim_buf_delete(a, { force = true })
+            vim.api.nvim_buf_delete(b, { force = true })
+        end)
+
+        it("indexes unopened Quarto files without firing FileType", function()
+            local events = {}
+            local id = vim.api.nvim_create_autocmd("FileType", {
+                callback = function(ev) table.insert(events, ev.match) end,
+            })
+            local defs =
+                require("r.lsp.utils").parse_file_definitions("tests/fixtures/chunks.qmd")
+            vim.api.nvim_del_autocmd(id)
+            assert.same({}, events)
+            assert.equals(8, defs.x[1].line)
+            assert.equals(16, defs.y[1].line)
+        end)
+    end)
+
     describe("scope-aware resolution", function()
         it("finds parameter in function scope", function()
             setup_test("f <- function(param) {\n    result <- param + 1\n}", { 2, 14 })
