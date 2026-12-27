@@ -2508,7 +2508,7 @@ option:
 ------------------------------------------------------------------------------
 6.36. Convert numbers to explicit integers                 *convert_range_int*
 
-The `lintr` package (https://lintr.r-lib.org/https://lintr.r-lib.org/)
+The `lintr` package (https://lintr.r-lib.org/)
 provides a way to check R code for common style issues. This section describes
 how "R.nvim" helps you use `lintr` in your code to improve its readability.
 
